@@ -1,0 +1,30 @@
+[
+    {
+      "id_funcionario": 1,
+      "nome": "Carlos Mendes",
+      "contacto": "912345678",
+      "cargo": "Gerente",
+      "stand_id_stand": 1
+    },
+    {
+      "id_funcionario": 2,
+      "nome": "Ana Sousa",
+      "contacto": "923456789",
+      "cargo": "Rececionista",
+      "stand_id_stand": 1
+    },
+    {
+      "id_funcionario": 3,
+      "nome": "Miguel Costa",
+      "contacto": "934567890",
+      "cargo": "Mecânico",
+      "stand_id_stand": 2
+    },
+    {
+      "id_funcionario": 4,
+      "nome": "Sofia Martins",
+      "contacto": "945678901",
+      "cargo": "Rececionista",
+      "stand_id_stand": 3
+    }
+  ]

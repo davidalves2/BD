@@ -1,0 +1,6 @@
+stand
+veiculo
+funcionario
+cliente
+aluguer
+pagamento

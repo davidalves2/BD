@@ -1,0 +1,23 @@
+[
+    {
+      "id_stand": 1,
+      "contacto": "213456789",
+      "rua": "Avenida da Liberdade 100",
+      "codigo_postal": "1000-001",
+      "cidade": "Lisboa"
+    },
+    {
+      "id_stand": 2,
+      "contacto": "225678901",
+      "rua": "Rua de Santa Catarina 200",
+      "codigo_postal": "4000-002",
+      "cidade": "Porto"
+    },
+    {
+      "id_stand": 3,
+      "contacto": "289123456",
+      "rua": "Avenida Tomás Cabreira 300",
+      "codigo_postal": "8000-003",
+      "cidade": "Faro"
+    }
+  ]

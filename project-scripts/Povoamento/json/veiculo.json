@@ -1,0 +1,57 @@
+[
+    {
+      "id_veiculo": 1,
+      "marca": "Volkswagen",
+      "modelo": "Golf",
+      "ano": "2022-01-01",
+      "tipo": "Compacto",
+      "disponibilidade": "Disponivel",
+      "localizacao": "Lisboa",
+      "taxa_veiculo": 45.00,
+      "stand_id_stand": 1
+    },
+    {
+      "id_veiculo": 2,
+      "marca": "BMW",
+      "modelo": "Série 3",
+      "ano": "2021-01-01",
+      "tipo": "Sedan",
+      "disponibilidade": "Disponivel",
+      "localizacao": "Lisboa",
+      "taxa_veiculo": 75.00,
+      "stand_id_stand": 1
+    },
+    {
+      "id_veiculo": 3,
+      "marca": "Mercedes",
+      "modelo": "Classe A",
+      "ano": "2023-01-01",
+      "tipo": "Compacto",
+      "disponibilidade": "Alugado",
+      "localizacao": "Porto",
+      "taxa_veiculo": 65.00,
+      "stand_id_stand": 2
+    },
+    {
+      "id_veiculo": 4,
+      "marca": "Audi",
+      "modelo": "A4",
+      "ano": "2020-01-01",
+      "tipo": "Sedan",
+      "disponibilidade": "Manutencao",
+      "localizacao": "Porto",
+      "taxa_veiculo": 70.00,
+      "stand_id_stand": 2
+    },
+    {
+      "id_veiculo": 5,
+      "marca": "Fiat",
+      "modelo": "500",
+      "ano": "2023-01-01",
+      "tipo": "Citadino",
+      "disponibilidade": "Disponivel",
+      "localizacao": "Faro",
+      "taxa_veiculo": 35.00,
+      "stand_id_stand": 3
+    }
+  ]

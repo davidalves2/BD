@@ -1,0 +1,515 @@
+#!/usr/bin/env python
+
+# install dependencies with:
+# pip install -r requirements.txt
+
+import mysql.connector
+import sys
+import json
+import os
+from os.path import join, exists
+import csv
+from faker import Faker
+import random
+from datetime import datetime, timedelta
+from getpass import getpass
+from typing import List
+
+def get_db_connection(user: str, password: str):
+    try:
+        conn = mysql.connector.connect(
+            host="localhost",
+            user=user,
+            password=password,
+            database="DesenrasCar_Rental"
+        )
+        print("[log] logged in")
+        return conn
+    except mysql.connector.Error as e:
+        print(f"[error] error: {e}", file=sys.stderr)
+        raise
+
+def read_table_names(directory: str) -> List[str]:
+    try:
+        with open(join(directory, 'dependencias.txt')) as file:
+            return [line.strip() for line in file if line.strip()]
+    except OSError as e:
+        print(f"[error] failing reading table: {e}", file=sys.stderr)
+        raise
+
+def import_csv_to_table(conn, cursor, table: str, csv_path: str) -> bool:
+    if not exists(csv_path):
+        print(f"[error] csv not found: {csv_path}", file=sys.stderr)
+        return False
+
+    try:
+        with open(csv_path) as csvfile:
+            reader = csv.reader(csvfile, delimiter=',', quotechar='"', strict=True)
+            headers = next(reader) 
+            
+            placeholders = ", ".join(["%s"] * len(headers))
+            insert_sql = f'INSERT INTO {table} VALUES ({placeholders})'
+            
+            for row in reader:
+                processed_row = [
+                    None if cell.upper() == 'NULL' or not cell.strip() 
+                    else cell.strip() 
+                    for cell in row
+                ]
+                print(f"[log] insert in {table}: {processed_row}")
+                cursor.execute(insert_sql, processed_row)
+            
+        conn.commit()
+        return True
+    
+    except (csv.Error, OSError) as e:
+        print(f"[error] failing to process {table}: {e}", file=sys.stderr)
+        conn.rollback()
+        return False
+
+def import_json_to_table(conn, cursor, table: str, json_path: str) -> bool:
+    if not exists(json_path):
+        print(f"[error] json file not found: {json_path}", file=sys.stderr)
+        return False
+
+    try:
+        with open(json_path) as jsonfile:
+            data = json.load(jsonfile)
+            
+            records = data if isinstance(data, list) else [data]
+            
+            if not records:
+                print(f"[warn] no data on: {json_path}")
+                return True
+                
+            headers = list(records[0].keys())
+            placeholders = ", ".join(["%s"] * len(headers))
+            insert_sql = f'INSERT INTO {table} ({", ".join(headers)}) VALUES ({placeholders})'
+            
+            for record in records:
+                processed_row = [
+                    None if value is None or str(value).upper() == 'NULL' or value == ''
+                    else str(value) if isinstance(value, (list, dict))
+                    else value
+                    for value in record.values()
+                ]
+                
+                print(f"[log] inserting on {table}: {processed_row}")
+                cursor.execute(insert_sql, processed_row)
+            
+        conn.commit()
+        return True
+
+    except json.JSONDecodeError as e:
+        print(f"[error] invalid json format: {e}", file=sys.stderr)
+        conn.rollback()
+        return False
+    except Exception as e:
+        print(f"[error] failed to import data: {e}", file=sys.stderr)
+        conn.rollback()
+        return False
+
+def import_sql_to_table(conn, cursor, table: str, sql_path: str) -> bool:
+    if not exists(sql_path):
+        print(f"[error] sql file not found: {sql_path}", file=sys.stderr)
+        return False
+
+    try:
+        with open(sql_path) as sqlfile:
+            sql_content = sqlfile.read()
+            
+            statements = [stmt.strip() for stmt in sql_content.split(';') if stmt.strip()]
+            
+            for stmt in statements:
+                formatted_stmt = stmt.format(table=table)
+                print(f"[log] executing sql: {formatted_stmt[:100]}...")
+                cursor.execute(formatted_stmt)
+            
+        conn.commit()
+        return True
+
+    except mysql.connector.Error as e:
+        print(f"[error] sql execution failed: {e}", file=sys.stderr)
+        conn.rollback()
+        return False
+    except OSError as e:
+        print(f"[error] file operation failed: {e}", file=sys.stderr)
+        return False
+    except Exception as e:
+        print(f"[error] unexpected error: {e}", file=sys.stderr)
+        conn.rollback()
+        return False
+    
+def save_state(conn, cursor, table: str, path: str) -> bool:
+    try:
+        base_dir = os.path.dirname(path)
+        filename, ext = os.path.splitext(os.path.basename(path))
+        backup_dir = os.path.join(base_dir, "backup")
+        os.makedirs(backup_dir, exist_ok=True)
+        backup_path = os.path.join(backup_dir, f"{table}{ext}")
+        
+        with open(backup_path, 'w', encoding='utf-8') as f:
+            cursor.execute(f"SHOW CREATE TABLE {table}")
+            create_stmt = cursor.fetchone()[1]
+            f.write(f"{create_stmt};\n\n")
+            
+            cursor.execute(f"SELECT * FROM {table}")
+            columns = [col[0] for col in cursor.description]
+            
+            for row in cursor:
+                values = []
+                for value in row:
+                    if value is None:
+                        values.append("NULL")
+                    elif isinstance(value, (int, float)):
+                        values.append(str(value))
+                    else:
+                        escaped = str(value).replace("'", "''")
+                        values.append(f"'{escaped}'")
+                f.write(f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({', '.join(values)});\n")
+        
+        print(f"[success] backup saved in {backup_path}")
+        return True
+        
+    except Exception as e:
+        print(f"[error] failed to save backup: {str(e)}")
+        return False
+
+def generate_random_stand(conn, cursor):
+    fake = Faker('pt_PT')
+    print("how many entries wanna add?")
+    number = int(input("num: "))
+
+    for _ in range(number):
+        contacto = random.randint(210000000, 299999999)
+        morada = fake.address()
+        linhas = morada.split('\n')
+        rua = linhas[0].strip()
+        cod_postal, cidade = linhas[1].strip().split(' ', 1)
+
+        query = """
+            INSERT INTO stand
+                (contacto, rua, codigo_postal, cidade)
+            VALUES (%s, %s, %s, %s)
+        """
+        values = (contacto, rua, cod_postal, cidade)
+        cursor.execute(query, values)
+
+    conn.commit()
+    print(f"[log] successfully added {number} stands!")
+
+def generate_random_vehicle(conn, cursor):
+    fake = Faker('pt_PT')
+    print("how many entries do you want to add?")
+    number = int(input("num: "))
+
+    marcas = ['BMW', 'Mercedes', 'Audi', 'Toyota', 'Ford', 'Volkswagen', 'Renault', 'Peugeot']
+    tipos = ['carro', 'mota', 'camião']
+    disponibilidades = ["Disponivel", "Manutencao", "Alugado"]
+    localizacoes = ['Lisboa', 'Porto', 'Faro']
+    
+    cursor.execute("SELECT id_stand FROM stand")
+    stand_ids = [row[0] for row in cursor.fetchall()]
+    current_date = datetime.now().strftime('%Y-%m-%d')
+    
+    if not stand_ids:
+        print("[error] create stands first!")
+        return
+
+    for _ in range(number):
+        marca = random.choice(marcas)
+        modelo = fake.word().capitalize()
+        random_date = (datetime.now() - timedelta(days=random.randint(0, 3650))).strftime('%Y-%m-%d')
+        random_datetime = (datetime.now() - timedelta(
+            days=random.randint(0, 3650),
+            hours=random.randint(0, 23),
+            minutes=random.randint(0, 59)
+        )).strftime('%Y-%m-%d') 
+        tipo = random.choice(tipos)
+        disponibilidade = random.choice(disponibilidades)
+        localizacao = random.choice(localizacoes)
+        taxa_veiculo = round(random.uniform(10.0, 100.0), 2)
+        stand_id = random.choice(stand_ids)
+
+        query = """
+            INSERT INTO veiculo
+                (marca, modelo, ano, tipo, disponibilidade, localizacao, taxa_veiculo, stand_id_stand)
+            VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        """
+        values = (marca, modelo, random_datetime, tipo, disponibilidade, localizacao, taxa_veiculo, stand_id)
+        cursor.execute(query, values)
+
+    conn.commit()
+    print(f"[log] successfully added {number} veiculos!")
+
+def generate_random_employee(conn, cursor):
+    fake = Faker('pt_PT')
+    print("how many entries do you want to add?")
+    number = int(input("num: "))
+
+    cargos = ['admin', 'rececionista', 'gestor_inv', 'contabilista']
+    
+    cursor.execute("SELECT id_stand FROM stand")
+    stand_ids = [row[0] for row in cursor.fetchall()]
+    
+    if not stand_ids:
+        print("[error] create stands first!")
+        return
+
+    for _ in range(number):
+        nome = fake.name()
+        contacto = '9' + ''.join([str(random.randint(0, 9)) for _ in range(8)])
+        cargo = random.choice(cargos)
+        stand_id = random.choice(stand_ids)
+
+        query = f"""
+            INSERT INTO funcionario
+                (nome, contacto, cargo, stand_id_stand)
+            VALUES (%s, %s, %s, %s)
+        """
+        values = (nome, contacto, cargo, stand_id)
+        
+        try:
+            cursor.execute(query, values)
+        except Exception as e:
+            print(f"[error] failed to insert funcionario: {e}")
+            conn.rollback()
+            continue
+
+    conn.commit()
+    print(f"[log] successfully added {number} funcionarios!")
+
+def generate_random_client(conn, cursor):
+    fake = Faker('pt_PT')
+    print("how many entries do you want to add?")
+    number = int(input("num: "))
+
+    for _ in range(number):
+        nome = fake.name()
+        contacto = '9' + ''.join([str(random.randint(0, 9)) for _ in range(8)])
+
+        query = f"""
+            INSERT INTO cliente
+                (nome, contacto)
+            VALUES (%s, %s)
+        """
+        values = (nome, contacto)
+
+        try:
+            cursor.execute(query, values)
+        except Exception as e:
+            print(f"[error] failed to insert cliente: {e}")
+            conn.rollback()
+            continue
+
+    conn.commit()
+    print(f"[log] successfully added {number} clientes!")
+
+def generate_random_rental(conn, cursor):
+    fake = Faker('pt_PT')
+    print("how many entries do you want to add?")
+    number = int(input("num: "))
+
+    cursor.execute("SELECT id_funcionario FROM funcionario")
+    funcionarios = [row[0] for row in cursor.fetchall()]
+    cursor.execute("SELECT id_veiculo FROM veiculo")
+    veiculos = [row[0] for row in cursor.fetchall()]
+    cursor.execute("SELECT id_cliente FROM cliente")
+    clientes = [row[0] for row in cursor.fetchall()]
+    cursor.execute("SELECT id_stand FROM stand")
+    stands = [row[0] for row in cursor.fetchall()]
+
+    if not funcionarios or not veiculos or not clientes:
+        print("[error] ensure all related tables (funcionario, veiculo, cliente) have entries first!")
+        return
+
+    for _ in range(number):
+        data_inicio = fake.date_time_between(start_date='-30d', end_date='now')
+        data_fim = data_inicio + timedelta(days=random.randint(1, 10), hours=random.randint(1, 12))
+        funcionario_id = random.choice(funcionarios)
+        veiculo_id = random.choice(veiculos)
+        cliente_id = random.choice(clientes)
+        stand_id = random.choice(stands) if stands and random.random() > 0.2 else None
+
+        query = """
+            INSERT INTO aluguer
+                (data_inicio, data_fim, funcionario_id_funcionario,
+                 veiculo_id_veiculo, stand_id_stand, cliente_id_cliente)
+            VALUES (%s, %s, %s, %s, %s, %s)
+        """
+        values = (
+            data_inicio.strftime('%Y-%m-%d %H:%M:%S'),
+            data_fim.strftime('%Y-%m-%d %H:%M:%S'),
+            funcionario_id,
+            veiculo_id,
+            stand_id,
+            cliente_id
+        )
+
+        try:
+            cursor.execute(query, values)
+        except Exception as e:
+            print(f"[error] failed to insert aluguer: {e}")
+            conn.rollback()
+            continue
+
+    conn.commit()
+    print(f"[log] successfully added {number} alugueres!")
+
+def generate_random_payments(conn, cursor):
+    fake = Faker('pt_PT')
+    print("how many entries do you want to add?")
+    number = int(input("num: "))
+
+    formas = ['Cartao', 'Transferencia bancaria', 'Paypal']
+    estados = ['Pago', 'Nao pago']
+
+    cursor.execute("SELECT id_cliente FROM cliente")
+    clientes = [row[0] for row in cursor.fetchall()]
+    cursor.execute("SELECT id_aluguer FROM aluguer")
+    alugueres = [row[0] for row in cursor.fetchall()]
+
+    if not clientes or not alugueres:
+        print("[error] ensure clientes and alugueres exist first!")
+        return
+
+    for _ in range(number):
+        estado = random.choice(estados)
+        data_pagamento = fake.date_time_between(start_date='-60d', end_date='now').strftime('%Y-%m-%d %H:%M:%S')
+        forma = random.choice(formas)
+        montante = round(random.uniform(20.0, 500.0), 2)
+        cliente_id = random.choice(clientes)
+        aluguer_id = random.choice(alugueres)
+
+        query = """
+            INSERT INTO pagamento
+                (estado, data_pagamento, forma, montante, cliente_id_cliente, aluguer_id_aluguer)
+            VALUES (%s, %s, %s, %s, %s, %s)
+        """
+        values = (estado, data_pagamento, forma, montante, cliente_id, aluguer_id)
+
+        try:
+            cursor.execute(query, values)
+        except Exception as e:
+            print(f"[error] failed to insert pagamento: {e}")
+            conn.rollback()
+            continue
+
+    conn.commit()
+    print(f"[log] successfully added {number} pagamentos!")
+
+def main(argv: List[str]) -> int:
+    if len(argv) != 2:
+        print("usage: ./main [directory]", file=sys.stderr)
+        return 1
+
+    try:
+        user = input("user: ")
+        password = getpass("password: ")
+
+        conn = get_db_connection(user, password)
+        cursor = conn.cursor()
+        
+        import_functions = {
+            '1': import_csv_to_table,
+            '2': import_json_to_table,
+            '3': import_sql_to_table,
+            '5': save_state
+        }
+        
+        random_functions = {
+            '1' : generate_random_stand,
+            '2': generate_random_vehicle,
+            '3': generate_random_employee,
+            '4': generate_random_client,
+            '5': generate_random_rental,
+            '6': generate_random_payments
+        }
+        
+        file_extensions = {
+            '1': 'csv',
+            '2': 'json',
+            '3': 'sql',
+        }
+
+        while True:
+            main_options = ["import csv", "import json", "import sql", "generate random info", "save state"]
+            print("[app] main menu")
+            for index, option in enumerate(main_options, start=1):
+                print(f"{index}. {option}")
+            print("6. exit")
+            
+            option = input("option: ").strip()
+            
+            if option == '6':
+                cursor.close()
+                conn.close()
+                print("[success] connection closed")
+                return 0
+            
+            tables = read_table_names(argv[1])
+            if not tables:
+                print("[error] no table found in dependencias.txt", file=sys.stderr)
+                return 1
+            
+            if option == '5':
+                success = True
+                
+                for table in tables:
+                    file_path = join(argv[1], f"{table}.sql")
+                    if not save_state(conn, cursor, table, file_path):
+                        success = False
+                        break
+                
+                if success:
+                    print("[success] data exported successfully")
+                return 0 if success else 1
+
+            elif option in import_functions:
+                success = True
+                for table in tables:
+                    file_path = join(argv[1], f"{table}.{file_extensions[option]}")
+                    if not import_functions[option](conn, cursor, table, file_path):
+                        success = False
+                        break
+                
+                if success:
+                    print("[success] data imported successfully")
+                else:
+                    return 1
+                    
+            elif option == '4':
+                table_options = ["stand", "veiculo", "funcionario", "cliente", "aluguer","pagamento"]
+                while True:
+                    print("[app] random info:")
+                    for idx, table in enumerate(table_options, start=1):
+                        print(f"{idx}. {table}")
+                    print("7. back")
+                    
+                    random_option = input("option: ").strip()
+                    
+                    if random_option == '7':
+                        break
+                        
+                    if random_option in random_functions:
+                        try:
+                            random_functions[random_option](conn, cursor)
+                            print("[success] random data generated")
+                        except Exception as e:
+                            print(f"[error] failed to generate random data: {e}")
+                            return 1
+                    else:
+                        print("[error] invalid option")
+            
+            else:
+                print("[error] invalid option")
+
+    except Exception as e:
+        print(f"[error] error: {e}", file=sys.stderr)
+        if 'conn' in locals() and conn.is_connected():
+            cursor.close()
+            conn.close()
+        return 1
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv))

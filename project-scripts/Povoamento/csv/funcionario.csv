@@ -1,0 +1,5 @@
+id_funcionario,nome,contacto,cargo,stand_id_stand
+1,Carlos Mendes,912345678,Gerente,1
+2,Ana Sousa,923456789,Rececionista,1
+3,Miguel Costa,934567890,Mecânico,2
+4,Sofia Martins,945678901,Rececionista,3
